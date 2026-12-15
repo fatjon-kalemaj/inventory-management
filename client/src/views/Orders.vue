@@ -5,6 +5,70 @@
       <p>{{ t('orders.description') }}</p>
     </div>
 
+    <!-- Restock orders: independent of the global filters, loaded once on mount -->
+    <div class="card submitted-orders">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">{{ t('submittedOrders.title') }} ({{ restockOrders.length }})</h3>
+          <p class="card-subtitle">{{ t('submittedOrders.description') }}</p>
+        </div>
+      </div>
+      <div v-if="restockLoading" class="loading">{{ t('common.loading') }}</div>
+      <div v-else-if="restockError" class="error">{{ restockError }}</div>
+      <div v-else-if="restockOrders.length === 0" class="submitted-empty">
+        <p>{{ t('submittedOrders.empty') }}</p>
+        <router-link to="/restocking" class="submitted-empty-link">{{ t('submittedOrders.goToRestocking') }}</router-link>
+      </div>
+      <div v-else class="table-container">
+        <table class="orders-table">
+          <thead>
+            <tr>
+              <th class="col-order-number">{{ t('submittedOrders.table.orderNumber') }}</th>
+              <th class="col-date">{{ t('submittedOrders.table.orderDate') }}</th>
+              <th class="col-items">{{ t('submittedOrders.table.items') }}</th>
+              <th class="col-value">{{ t('submittedOrders.table.totalValue') }}</th>
+              <th class="col-status">{{ t('submittedOrders.table.status') }}</th>
+              <th class="col-lead">{{ t('submittedOrders.table.leadTime') }}</th>
+              <th class="col-date">{{ t('submittedOrders.table.expectedDelivery') }}</th>
+              <th class="col-lead">{{ t('submittedOrders.table.daysRemaining') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="order in restockOrderRows" :key="order.id">
+              <td class="col-order-number"><strong>{{ order.order_number }}</strong></td>
+              <td class="col-date">{{ formatDate(order.order_date) }}</td>
+              <td class="col-items">
+                <details class="items-details">
+                  <summary class="items-summary">
+                    {{ t('orders.itemsCount', { count: order.items.length }) }}
+                  </summary>
+                  <div class="items-dropdown">
+                    <div v-for="item in order.items" :key="item.item_sku" class="item-entry">
+                      <span class="item-name">{{ translateProductName(item.item_name) }}</span>
+                      <span class="item-meta">
+                        {{ item.item_sku }} &middot; {{ t('orders.quantity') }}: {{ item.quantity }} @ {{ formatMoneyPrecise(item.unit_cost) }}
+                      </span>
+                    </div>
+                  </div>
+                </details>
+              </td>
+              <td class="col-value"><strong>{{ formatMoney(order.total_value) }}</strong></td>
+              <td class="col-status">
+                <span :class="['badge', getOrderStatusClass(order.status)]">
+                  {{ translateStatus(order.status) }}
+                </span>
+              </td>
+              <td class="col-lead">{{ t('submittedOrders.leadTimeDays', { count: order.lead_time_days }) }}</td>
+              <td class="col-date">{{ formatDate(order.expected_delivery) }}</td>
+              <td class="col-lead">
+                <span :class="['days-remaining', order.daysRemainingClass]">{{ order.daysRemainingLabel }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <div v-if="loading" class="loading">{{ t('common.loading') }}</div>
     <div v-else-if="error" class="error">{{ error }}</div>
     <div v-else>
@@ -83,6 +147,7 @@ import { ref, onMounted, watch, computed } from 'vue'
 import { api } from '../api'
 import { useFilters } from '../composables/useFilters'
 import { useI18n } from '../composables/useI18n'
+import { formatCurrency, formatCurrencyWithDecimals } from '../utils/currency'
 
 export default {
   name: 'Orders',
@@ -95,6 +160,12 @@ export default {
     const loading = ref(true)
     const error = ref(null)
     const orders = ref([])
+
+    // Submitted restock orders (from the Restocking tab). Not filtered by the global filters.
+    const restockOrders = ref([])
+    const restockLoading = ref(true)
+    const restockError = ref(null)
+    const today = ref(new Date())
 
     // Use shared filters
     const {
@@ -138,7 +209,8 @@ export default {
         'Delivered': 'success',
         'Shipped': 'info',
         'Processing': 'warning',
-        'Backordered': 'danger'
+        'Backordered': 'danger',
+        'Submitted': 'info'
       }
       return statusMap[status] || 'info'
     }
@@ -146,14 +218,76 @@ export default {
     const formatDate = (dateString) => {
       const { currentLocale } = useI18n()
       const locale = currentLocale.value === 'ja' ? 'ja-JP' : 'en-US'
-      return new Date(dateString).toLocaleDateString(locale, {
+      const date = new Date(dateString)
+      if (isNaN(date.getTime())) return '-'
+      return date.toLocaleDateString(locale, {
         year: 'numeric',
         month: 'short',
         day: 'numeric'
       })
     }
 
-    onMounted(loadOrders)
+    const loadRestockOrders = async () => {
+      try {
+        restockLoading.value = true
+        restockError.value = null
+        restockOrders.value = await api.getRestockOrders()
+        today.value = new Date()
+      } catch (err) {
+        restockError.value = `${t('submittedOrders.loadError')}: ${err.message}`
+        console.error('Restock orders error:', err)
+      } finally {
+        restockLoading.value = false
+      }
+    }
+
+    // Whole calendar days from today until the expected delivery date, both taken
+    // at local midnight so the time of day does not matter. Math.round absorbs the
+    // one-hour shift on DST changeover days. Returns null for an invalid date.
+    const daysUntil = (dateString) => {
+      const target = new Date(dateString)
+      if (isNaN(target.getTime())) return null
+      const startOfTarget = new Date(target.getFullYear(), target.getMonth(), target.getDate())
+      const now = today.value
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      return Math.round((startOfTarget - startOfToday) / 86400000)
+    }
+
+    const restockOrderRows = computed(() => {
+      return restockOrders.value.map(order => {
+        const days = daysUntil(order.expected_delivery)
+        let daysRemainingLabel = '-'
+        let daysRemainingClass = ''
+        if (days !== null) {
+          if (days > 0) {
+            daysRemainingLabel = t('submittedOrders.daysRemaining', { count: days })
+          } else if (days === 0) {
+            daysRemainingLabel = t('submittedOrders.dueToday')
+            daysRemainingClass = 'due'
+          } else {
+            daysRemainingLabel = t('submittedOrders.pastDue', { count: Math.abs(days) })
+            daysRemainingClass = 'past-due'
+          }
+        }
+        return { ...order, daysRemainingLabel, daysRemainingClass }
+      })
+    })
+
+    const formatMoney = (amount) => formatCurrency(Number(amount) || 0, currentCurrency.value)
+    const formatMoneyPrecise = (amount) => formatCurrencyWithDecimals(Number(amount) || 0, currentCurrency.value, 2)
+
+    // Fall back to the raw status if there is no translation for it
+    const translateStatus = (status) => {
+      if (!status) return '-'
+      const key = `status.${status.toLowerCase()}`
+      const translated = t(key)
+      return translated === key ? status : translated
+    }
+
+    onMounted(() => {
+      loadOrders()
+      loadRestockOrders()
+    })
 
     return {
       t,
@@ -165,7 +299,14 @@ export default {
       formatDate,
       currencySymbol,
       translateProductName,
-      translateCustomerName
+      translateCustomerName,
+      restockOrders,
+      restockOrderRows,
+      restockLoading,
+      restockError,
+      formatMoney,
+      formatMoneyPrecise,
+      translateStatus
     }
   }
 }
@@ -201,6 +342,49 @@ export default {
 
 .col-value {
   width: 120px;
+}
+
+.col-lead {
+  width: 120px;
+}
+
+/* Submitted restock orders */
+.card-subtitle {
+  margin-top: 0.25rem;
+  font-size: 0.813rem;
+  color: #64748b;
+}
+
+.submitted-empty {
+  text-align: center;
+  padding: 2rem 1rem;
+  color: #64748b;
+  font-size: 0.938rem;
+}
+
+.submitted-empty-link {
+  display: inline-block;
+  margin-top: 0.5rem;
+  color: #2563eb;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.submitted-empty-link:hover {
+  text-decoration: underline;
+}
+
+.days-remaining {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.days-remaining.due {
+  color: #ea580c;
+}
+
+.days-remaining.past-due {
+  color: #dc2626;
 }
 
 /* Items details styling */
