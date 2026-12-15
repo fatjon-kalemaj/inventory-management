@@ -6,6 +6,7 @@ export default {
     orders: 'Orders',
     finance: 'Finance',
     demandForecast: 'Demand Forecast',
+    restocking: 'Restocking',
     companyName: 'Catalyst Components',
     subtitle: 'Inventory Management System'
   },
@@ -206,7 +207,71 @@ export default {
     backordered: 'Backordered',
     inStock: 'In Stock',
     lowStock: 'Low Stock',
-    adequate: 'Adequate'
+    adequate: 'Adequate',
+    submitted: 'Submitted'
+  },
+
+  // Restocking
+  restocking: {
+    title: 'Restocking',
+    description: 'Plan restock orders from demand forecasts within a budget',
+    budget: 'Budget',
+    budgetLabel: 'Restocking budget',
+    budgetHint: 'Items with rising demand are filled first, then the largest shortfalls.',
+    summary: {
+      budget: 'Budget',
+      recommendedTotal: 'Recommended Total',
+      remainingBudget: 'Remaining Budget',
+      itemCount: 'Items',
+      longestLeadTime: 'Longest Lead Time'
+    },
+    recommendations: 'Recommended Items',
+    updating: 'Updating...',
+    days: '{count} days',
+    of: 'of {count}',
+    partial: 'Partial',
+    emptyZeroBudget: 'Set a budget above {amount} to see restocking recommendations.',
+    emptyNoItems: 'No items need restocking right now.',
+    loadError: 'Failed to load restocking recommendations',
+    table: {
+      sku: 'SKU',
+      itemName: 'Item Name',
+      trend: 'Trend',
+      demand: 'Demand (Current to Forecast)',
+      quantity: 'Quantity to Order',
+      unitCost: 'Unit Cost',
+      lineTotal: 'Line Total',
+      leadTime: 'Lead Time'
+    },
+    placeOrder: 'Place Order',
+    placingOrder: 'Placing order...',
+    orderPlaced: 'Order {orderNumber} placed',
+    orderPlacedDetail: 'Total {total}, expected delivery {date}.',
+    viewOrders: 'View in Orders',
+    orderError: 'Failed to place the restock order'
+  },
+
+  // Submitted restock orders (shown on the Orders page)
+  submittedOrders: {
+    title: 'Submitted Orders',
+    description: 'Restock orders placed from the Restocking tab',
+    empty: 'No restock orders have been submitted yet.',
+    goToRestocking: 'Go to Restocking',
+    loadError: 'Failed to load submitted orders',
+    leadTimeDays: '{count} days',
+    daysRemaining: '{count} days',
+    dueToday: 'Due today',
+    pastDue: '{count} days past due',
+    table: {
+      orderNumber: 'Order Number',
+      orderDate: 'Order Date',
+      items: 'Items',
+      totalValue: 'Total Value',
+      status: 'Status',
+      leadTime: 'Lead Time',
+      expectedDelivery: 'Expected Delivery',
+      daysRemaining: 'Days Remaining'
+    }
   },
 
   // Trends
